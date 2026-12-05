@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>롯데카드 이탈 방어 시뮬레이터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 증권사 리포트 부록처럼 차분하고 정확하게. RFM 진단 → 대상 선택 → 기대 효과 계산이 한 흐름으로 이어지는 도구.
+   IDEA: 중앙은행 통계 속보 — 좌측 가정, 우측 결과와 차트. 첫 탭은 등급×연령 진단표.
+   PICTURE: 등급×TYPE 이탈률 히트맵, 큰 순효과 숫자, 민감도 곡선, 대상 분포.
+   COLOUR and TYPE: 흰 바탕, 먹색 글자, 딥 틸 하나, 손실·이탈은 적갈색. Noto Serif KR 제목 + Noto Sans KR 본문.
+   LAYOUT: 상단 제목·공통 가정, 탭(RFM 진단/1안/2안/방법), 각 전략 탭은 입력 열 + 결과 열. 760px 이하에서 세로로 쌓음. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6ecec);--mut:light-dark(#5b6168,#9aa6a8);--rule:light-dark(#dfe3e6,#24323a);--tint:light-dark(#f3f7f7,#13201f);--teal:light-dark(#0b5d63,#5fc1c4);--neg:light-dark(#a33a2a,#ef8a75);--soft:light-dark(#b9d3d4,#2c5254)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Noto Serif KR",serif;line-height:1.15;text-wrap:balance;margin:0}
+.band{padding:clamp(22px,3.5vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:240px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.small{font-size:13px;color:var(--mut)}.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.top{border-bottom:1px solid var(--rule)}
+.top h1{font-size:clamp(28px,4vw,44px)}
+.logo{display:block;height:56px;width:auto;margin:0 0 14px;padding:4px 6px;background:#fff;border-radius:6px}
+.top p{max-width:760px;margin:10px 0 0;color:var(--mut)}
+.glob{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:20px;align-items:end}
+.tabs{display:flex;gap:4px;margin-top:22px;flex-wrap:wrap}
+.tabs button{font:inherit;font-weight:500;background:none;border:1px solid var(--rule);border-bottom:0;color:var(--mut);padding:10px 16px;min-height:44px;border-radius:6px 6px 0 0;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--teal);color:var(--bg);border-color:var(--teal)}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
+input[type=range]{padding:0;border:0;accent-color:var(--teal)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:clamp(20px,3vw,44px)}
+.ctl{display:grid;gap:12px;align-content:start;background:var(--tint);padding:18px;border-radius:8px}
+.ctl h3{margin:6px 0 0;font-size:13px;color:var(--teal);font-weight:700}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pre{display:flex;gap:6px;flex-wrap:wrap}.pre button,.copy,.go{font:inherit;font-size:14px;border:1px solid var(--teal);color:var(--teal);background:var(--bg);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:999px;padding:4px 12px 4px 8px;min-height:40px;cursor:pointer}
+.chips input{width:18px;min-height:18px;margin:0;accent-color:var(--teal)}
+.res .lead{font-size:17px;max-width:760px}
+.big{font-family:"Noto Serif KR",serif;font-size:clamp(40px,6vw,64px);line-height:1;margin:14px 0 4px;white-space:nowrap}
+.big.neg{color:var(--neg)}.big.pos{color:var(--teal)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-top:1px solid var(--ink);margin-top:18px}
+.kpis div{padding:10px 12px 10px 0;border-bottom:1px solid var(--rule)}
+.kpis b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}.kpis span{font-size:13px;color:var(--mut)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;margin-top:26px}
+.charts h4{margin:0 0 6px;font-size:15px}
+svg text{font:12px "Noto Sans KR",sans-serif;fill:var(--mut)}
+[hidden]{display:none!important}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+/* RFM 진단 */
+.mx{border-collapse:collapse;width:100%;min-width:620px;font-variant-numeric:tabular-nums;margin-top:18px}
+.mx th,.mx td{padding:9px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+.mx thead th{border-bottom:1px solid var(--ink);font-size:13px;color:var(--mut);font-weight:500}
+.mx th[scope=row]{text-align:left;font-weight:500}
+.mx th[scope=row] small{display:block;font-weight:400;color:var(--mut);font-size:12px}
+.mx td b{display:block;font-size:15px}.mx td span{font-size:12px;color:var(--mut)}
+.mx td.c{background:color-mix(in srgb,var(--neg) calc(var(--h)*1%),transparent)}
+.mx tfoot td,.mx tfoot th{border-top:1px solid var(--ink);border-bottom:0}
+.hb{display:grid;gap:8px;margin-top:8px}
+.hb div{display:grid;grid-template-columns:6.5em minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:14px}
+.hb i{display:block;height:14px;border-radius:2px;background:var(--teal)}.hb i.n{background:var(--neg)}.hb i.s{background:var(--soft)}
+.hb em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hb .pair{display:grid;gap:3px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin-top:6px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
+.gos{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.doc{max-width:820px}.doc h2{font-size:28px;margin:8px 0 14px}.doc h3{margin:24px 0 6px;font-size:17px}
+.doc table{border-collapse:collapse;width:100%;font-size:14px}.doc td,.doc th{border-bottom:1px solid var(--rule);padding:7px 8px;text-align:left;vertical-align:top}
+.doc th{border-bottom:1px solid var(--ink)}.doc code{background:var(--tint);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.doc a{color:var(--teal)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}}
+</style>
+</head>
+<body>
+
+<header class="band top"><div class="wrap">
+  <img class="logo" src="logo.png" alt="롯데카드" onerror="this.remove()">
+  <h1>RFM 등급으로 대상을 고르고, 혜택 단가·반응률로 1안·2안의 기대 효과를 계산한다</h1>
+  <p>제공 데이터(고객 10,127명, 가상 데이터)에서 RFM 점수·등급·반응 가능성을 계산해 대상 고객을 고르고, 롯데카드 회원 규모로 환산해 순효과와 손익분기 조건을 산출한다. 대상 인원과 금액은 도구의 작동을 보여주기 위한 값이다.</p>
+  <div class="glob">
+    <label class="f" style="width:170px">적용 회원 수 (만 명)<input id="g_mem" type="number" value="964.8" step="0.1"></label>
+    <label class="f" style="width:300px">이용액 대비 수익률<select id="g_rate">
+      <option value="0.0308">3.08% · 영업수익 ÷ 결제금액 (2024 롯데)</option>
+      <option value="0.0054">0.54% · 가맹점수수료만 (2025 상반기 7사)</option></select></label>
+    <label class="f" style="width:260px">환산 기준 고객<select id="g_pop">
+      <option value="ret">유지 고객만 (이탈 고객 제외)</option>
+      <option value="all">표본 전체 (이탈 고객 포함)</option></select></label>
+    <span class="small">표본 1명 = 회원 <b id="g_scale">1,135</b>명으로 환산</span>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t0" aria-selected="true" data-p="p0">RFM 진단</button>
+    <button role="tab" id="t1" aria-selected="false" data-p="p1">1안 · 2030 재활성화</button>
+    <button role="tab" id="t2" aria-selected="false" data-p="p2">2안 · 4050 구간형 혜택</button>
+    <button role="tab" id="t3" aria-selected="false" data-p="p3">계산 방법·출처</button>
+  </div>
+</div></header>
+
+<main class="band"><div class="wrap">
+
+<section id="p0">
+  <p class="lead" id="d_lead" style="font-size:17px;max-width:820px;margin:0">데이터를 불러오는 중이다.</p>
+  <div class="kpis" id="d_kpi"></div>
+  <h2 style="font-size:24px;margin-top:30px">등급 × 연령 TYPE: 인원과 이탈률</h2>
+  <div class="small">칸 = 환산 인원(굵게)과 표본 이탈률. 붉을수록 이탈률이 높다. 등급은 R(활동 중 = 비활동 2개월 이하)과 FM(빈도·금액 평균 점수)으로 나눈다.</div>
+  <div class="scroll"><table class="mx" id="d_mx"></table></div>
+  <div class="gos">
+    <button class="go" type="button" data-go="1">1안 대상으로 적용 · 2030 × 저이용·관심 필요·휴면위험</button>
+    <button class="go" type="button" data-go="2">2안 대상으로 적용 · 4050 × 성장 가능·저이용</button>
+  </div>
+  <div class="small" style="margin-top:6px">노트북 5장의 전술 대상 규칙을 그대로 옮긴다. 누르면 해당 탭의 연령·등급 선택이 바뀐다.</div>
+  <div class="charts">
+    <div><h4>등급별 인원 비중과 이용금액 비중</h4>
+      <div class="legend"><span style="--c:var(--soft)">인원</span><span style="--c:var(--teal)">이용금액</span></div>
+      <div class="hb" id="d_c1"></div></div>
+    <div><h4>등급별 이탈률 (표본)</h4><div class="small">전체 표본 이탈률 대비. FM이 낮은 두 등급에 이탈이 몰린다.</div><div class="hb" id="d_c2"></div></div>
+  </div>
+</section>
+
+<section id="p1" class="grid" hidden>
+  <form class="ctl" id="f1" onsubmit="return false">
+    <div class="pre"><button type="button" data-k="1" data-v="lo">보수적</button><button type="button" data-k="1" data-v="mid">기본</button><button type="button" data-k="1" data-v="hi">낙관적</button></div>
+    <h3>대상 고객</h3>
+    <div class="two"><label class="f">연령 시작<input id="a_a0" type="number" value="20"></label><label class="f">연령 끝<input id="a_a1" type="number" value="39"></label></div>
+    <label class="f"><span>비활동 <b id="a_kv">3</b>개월 이상 (최근 12개월)</span><input id="a_k" type="range" min="1" max="6" value="3"></label>
+    <div class="f small">RFM 등급 (체크한 등급만 대상)</div>
+    <div class="chips" id="a_g"></div>
+    <h3>혜택·반응 가정</h3>
+    <label class="f">고정비 자동결제 연결 환급 (원/인)<input id="a_ref" type="number" value="30000" step="5000"></label>
+    <label class="f"><span>반응률: 안내받고 자동결제 연결 <b id="a_rv">15</b>%</span><input id="a_r" type="range" min="1" max="40" value="15"></label>
+    <label class="f">반응률 적용 방식<select id="a_rm">
+      <option value="flat">모든 대상에 같은 반응률</option>
+      <option value="tier">관계 점수별 차등 (높음 ×1.5 · 중간 ×1 · 낮음 ×0.5)</option></select></label>
+    <label class="f"><span>유지율: 연결 후 1년 이용 유지 <b id="a_sv">50</b>%</span><input id="a_s" type="range" min="5" max="100" value="50"></label>
+    <label class="f">유지 고객 연 고정비 혜택 비용 (원/인)<input id="a_ben" type="number" value="60000" step="10000"></label>
+    <h3>예산·가치</h3>
+    <label class="f">예산 (억 원)<input id="a_bud" type="number" value="30" step="1"></label>
+    <label class="f">재활성화 고객 1명의 연 가치<select id="a_mode">
+      <option value="avg">회원 1인당 연 영업수익 31.5만 원</option>
+      <option value="ind">개인별: 활동월 평균 이용액 × 12 × 수익률</option></select></label>
+  </form>
+  <div class="res">
+    <p class="lead" id="a_lead"></p>
+    <div class="small">연 순효과 (회복 가치 − 비용)</div>
+    <div class="big" id="a_net">–</div>
+    <div class="kpis" id="a_kpi"></div>
+    <div class="charts">
+      <div><h4>유지율에 따른 순효과</h4><div class="small">예산을 모두 쓸 때 순효과는 유지율이 좌우한다 · 점선 = 현재 유지율</div><div class="fig" id="a_c1"><svg></svg></div></div>
+      <div><h4>비활동 개월 수별 대상 인원</h4><div class="small">짙은 색 = 예산 안에서 안내하는 고객</div><div class="fig" id="a_c2"><svg></svg></div></div>
+      <div><h4>대상의 RFM 등급 구성</h4><div class="small">옅은 색 = 조건에 맞는 대상, 짙은 색 = 그중 예산 안에서 안내하는 고객</div><div class="fig" id="a_c3"><svg></svg></div></div>
+    </div>
+    <p><button class="copy" type="button" data-copy="a">결과 문장 복사</button> <span class="small" id="a_cp"></span></p>
+  </div>
+</section>
+
+<section id="p2" class="grid" hidden>
+  <form class="ctl" id="f2" onsubmit="return false">
+    <div class="pre"><button type="button" data-k="2" data-v="lo">보수적</button><button type="button" data-k="2" data-v="mid">기본</button><button type="button" data-k="2" data-v="hi">낙관적</button></div>
+    <h3>대상 고객</h3>
+    <div class="two"><label class="f">연령 시작<input id="b_a0" type="number" value="40"></label><label class="f">연령 끝<input id="b_a1" type="number" value="59"></label></div>
+    <label class="f">세그먼트<select id="b_seg">
+      <option value="fm">자주 쓰지만 적게 쓰는 고객 (F 중앙값 이상·M 중앙값 미만)</option>
+      <option value="all">연령대 전체</option></select></label>
+    <div class="f small">RFM 등급 (체크한 등급만 대상)</div>
+    <div class="chips" id="b_g"></div>
+    <h3>실적 구간 (월 이용액, 만 원)과 월 혜택 (원)</h3>
+    <div class="three"><label class="f">구간 1<input id="b_t1" type="number" value="50"></label><label class="f">구간 2<input id="b_t2" type="number" value="70"></label><label class="f">구간 3<input id="b_t3" type="number" value="100"></label></div>
+    <div class="three"><label class="f">혜택 1<input id="b_b1" type="number" value="1000" step="1000"></label><label class="f">혜택 2<input id="b_b2" type="number" value="3000" step="1000"></label><label class="f">혜택 3<input id="b_b3" type="number" value="6000" step="1000"></label></div>
+    <h3>반응 가정</h3>
+    <label class="f"><span>다음 구간까지 <b id="b_wv">20</b>% 이내인 고객을 상향 후보로</span><input id="b_w" type="range" min="5" max="50" value="20"></label>
+    <label class="f"><span>상향 확률 <b id="b_pv">30</b>%</span><input id="b_p" type="range" min="1" max="80" value="30"></label>
+    <label class="f">상향 확률 적용 방식<select id="b_rm">
+      <option value="flat">모든 후보에 같은 확률</option>
+      <option value="tier">관계 점수별 차등 (높음 ×1.5 · 중간 ×1 · 낮음 ×0.5)</option></select></label>
+    <label class="f"><span>기존 혜택 대체율 <b id="b_rpv">50</b>%</span><input id="b_rp" type="range" min="0" max="100" value="50"></label>
+    <div class="small">이미 구간에 있는 고객의 혜택 중, 기존 상품 혜택을 줄여 재원을 돌리는 비율</div>
+  </form>
+  <div class="res">
+    <p class="lead" id="b_lead"></p>
+    <div class="small">연 순효과 (증분 수익 − 추가 혜택 비용)</div>
+    <div class="big" id="b_net">–</div>
+    <div class="kpis" id="b_kpi"></div>
+    <div class="charts">
+      <div><h4>대상 고객의 월 이용액 분포</h4><div class="small">짙은 색 = 다음 구간 직전의 상향 후보, 점선 = 실적 구간</div><div class="fig" id="b_c1"><svg></svg></div></div>
+      <div><h4>상향 확률에 따른 순효과</h4><div class="small">점선 = 현재 상향 확률</div><div class="fig" id="b_c2"><svg></svg></div></div>
+      <div><h4>대상의 RFM 등급 구성</h4><div class="small">옅은 색 = 대상, 짙은 색 = 그중 상향 후보</div><div class="fig" id="b_c3"><svg></svg></div></div>
+    </div>
+    <p><button class="copy" type="button" data-copy="b">결과 문장 복사</button> <span class="small" id="b_cp"></span></p>
+  </div>
+</section>
+
+<section id="p3" class="doc" hidden>
+  <h2>계산 방법과 수치 출처</h2>
+  <h3>데이터 흐름</h3>
+  <p><code>고객.csv</code> → <code>rfm_backend.py</code>(RFM 점수·등급·반응등급 계산) → <code>data.json</code> → 이 대시보드(대상 선택·기대 효과 계산). 계산 규칙은 분석 노트북 2장·5장과 같고, <code>simulator.py</code>가 같은 식을 Python으로 재현한다.</p>
+  <h3>RFM 점수와 등급</h3>
+  <table class="stack"><thead><tr><th>점수</th><th>쓰는 열</th><th>5점(좋음) → 1점</th></tr></thead><tbody>
+  <tr><td>R 최근성</td><td>최근 12개월 비활동 개월 수</td><td>0~1개월 = 5, 2 = 4, 3 = 3, 4 = 2, 5개월 이상 = 1</td></tr>
+  <tr><td>F 빈도</td><td>최근 12개월 이용건수</td><td>인원 기준 5등분 (상위 20% = 5)</td></tr>
+  <tr><td>M 금액</td><td>최근 12개월 이용금액</td><td>인원 기준 5등분 (상위 20% = 5)</td></tr>
+  </tbody></table>
+  <p id="m_fm">F와 M은 순위상관이 높아 둘을 평균한 FM 점수로 합친다. R 4점 이상(비활동 2개월 이하)을 "활동 중"으로 보고, FM 높음(4~5)·중간(3)·낮음(1~2)과 곱해 6개 등급을 만든다: 활동 중이면 핵심·성장 가능·저이용, 쉬는 중이면 쉬는 큰손·관심 필요·휴면위험.</p>
+  <h3>관계 점수 (반응 가능성)</h3>
+  <p>이탈을 가장 잘 가른 사고 전 변수 <b>보유상품수·상담횟수</b>로 로지스틱 회귀를 적합해 이탈 위험을 구하고, 유지 고객 기준으로 3등분한다. 위험이 낮은 1/3 = 반응 높음, 높은 1/3 = 반응 낮음. "차등" 방식은 슬라이더 값에 높음 ×1.5, 중간 ×1, 낮음 ×0.5를 곱한다(노트북의 15%·10%·5%와 같은 비율). R·F·M과 다른 변수라 등급과 겹치지 않는다.</p>
+  <h3>1안 · 2030 재활성화</h3>
+  <p>대상은 연령 범위·비활동 개월 수·RFM 등급 조건을 모두 만족하는 고객이다. 안내 1명당 기대 순가치(고객 가치 × 반응률 × 유지율 − 비용)가 큰 순으로 예산이 닿는 만큼 안내한다. 반응률이 모두 같으면 고객 가치 순과 같다.</p>
+  <p><code>안내 1명당 비용 = 반응률 × 환급 + 반응률 × 유지율 × 연 혜택 비용</code><br>
+  <code>회복 가치 = Σ(고객 가치 × 반응률) × 유지율</code> · <code>손익분기 유지율 = 환급 × Σ반응률 ÷ Σ반응률 × (고객 가치 − 연 혜택 비용)</code></p>
+  <h3>2안 · 4050 구간형 혜택</h3>
+  <p>월 이용액(최근 12개월 이용금액 ÷ 12)이 다음 구간 기준의 일정 범위 안에 있는 고객이 확률적으로 구간 기준까지 이용액을 올린다고 가정한다. 세그먼트의 중앙값은 연령 범위 전체에서 구한 뒤 RFM 등급 조건을 함께 적용한다.</p>
+  <p><code>증분 수익 = Σ 상향 확률 × (구간 기준 − 월 이용액) × 12 × 수익률</code><br>
+  <code>추가 혜택 비용 = (1 − 대체율) × 기존 구간 고객 혜택 + Σ 상향 확률 × 혜택 증가분 × 12</code></p>
+  <h3>입력값 출처</h3>
+  <table class="stack"><thead><tr><th>수치</th><th>값</th><th>출처</th></tr></thead><tbody>
+  <tr><td>회원 수</td><td>전체 회원 964.8만 명 (2026.7)</td><td>여신금융협회 (팀 리포트 3절). 유지 고객 표본 8,500명을 이 수로 환산한다</td></tr>
+  <tr><td>회원 1인당 연 영업수익</td><td>약 31.5만 원</td><td>영업수익 3조348억 원 (<a href="https://www.kukinews.com/article/view/kuk202503310229">쿠키뉴스 2025.3.31</a>) ÷ 전체 회원 964.8만 명</td></tr>
+  <tr><td>수익률 3.08%</td><td>3조348억 ÷ 98.6조</td><td>2024 롯데카드 결제금액 (여신금융협회, 팀 appendix)</td></tr>
+  <tr><td>수익률 0.54%</td><td>2.61조 ÷ 486조</td><td>7사 가맹점수수료 수익 2025 상반기 (<a href="https://www.newstomato.com/ReadNews.aspx?no=1277048">IB토마토 2025.10.13</a>) ÷ 같은 기간 결제금액</td></tr>
+  <tr><td>환급 2~3만 원, 구간·혜택</td><td>설계값</td><td>Ⅳ장 전략 설계 (우리카드 실적 구간 벤치마크)</td></tr>
+  <tr><td>RFM 등급·관계 점수</td><td>데이터에서 계산</td><td>제공 데이터 고객.csv → rfm_backend.py</td></tr>
+  <tr><td>반응률·유지율·상향 확률·대체율</td><td>가정값</td><td>실측 데이터 없음 → 슬라이더로 민감도 확인</td></tr>
+  </tbody></table>
+  <h3>한계</h3>
+  <p>고객 데이터는 가상 데이터로 롯데카드의 실제 연령·이용 분포가 아니며, 회원 수로 단순 환산했다. 표본은 이탈 고객을 실제보다 많이 뽑았으므로(16.1%) 이탈률은 등급 간 비교에만 쓴다. 전술 대상은 해지하지 않은 유지 고객(표본 8,500명)이며, 이들을 미이용 회원까지 포함한 전체 회원 964.8만 명으로 환산한다. 날짜 열이 없어 최근성(R)은 비활동 개월 수로 대신했고, F·M에는 해지 직전 감소분이 섞여 있다. 혜택에 대한 반응 데이터가 없어 반응률·유지율·상향 확률은 가정값이다.</p>
+</section>
+
+</div></main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+let ROWS=[],META={};
+const GR=['핵심','성장 가능','저이용','쉬는 큰손','관심 필요','휴면위험'],GS=['핵심','성장','저이용','큰손','관심','휴면'];
+const GDESC=['활동 중 · FM 높음','활동 중 · FM 중간','활동 중 · FM 낮음','쉬는 중 · FM 높음','쉬는 중 · FM 중간','쉬는 중 · FM 낮음'];
+const TY=['TYPE1 (2030)','TYPE2 (4050)','TYPE3 (60+)'],MULT=[1.5,1,0.5];
+/* row: 0 age,1 inact,2 m(만원),3 f,4 churn,5 R,6 F,7 M,8 grade,9 type,10 resp */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtW=x=>{if(!isFinite(x))return '–';const s=x<0?'−':'',a=Math.abs(x);
+  if(a>=1e8)return s+(a/1e8).toLocaleString('ko-KR',{maximumFractionDigits:1})+'억 원';
+  if(a>=1e4)return s+Math.round(a/1e4).toLocaleString('ko-KR')+'만 원';return s+Math.round(a).toLocaleString('ko-KR')+'원'};
+const fmtP=x=>x>=1e4?(x/1e4).toLocaleString('ko-KR',{maximumFractionDigits:1})+'만 명':Math.round(x).toLocaleString('ko-KR')+'명';
+const pct=x=>isFinite(x)?(x*100).toFixed(1)+'%':'–';
+const num=id=>parseFloat($(id).value)||0;
+const glob=()=>({mem:num('g_mem')*1e4,rate:parseFloat($('g_rate').value)});
+const pop=()=>$('g_pop').value==='ret'?ROWS.filter(r=>!r[4]):ROWS;
+const median=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0};
+const grades=id=>GR.map((_,i)=>$(id+i).checked);
+
+/* 등급 칩 */
+['a_g','b_g'].forEach(id=>{$(id).innerHTML=GR.map((g,i)=>`<label><input type="checkbox" id="${id}${i}" checked>${g}</label>`).join('')});
+
+/* ---------- RFM 진단 ---------- */
+function p0(){
+  const G=glob(),P=pop(),scale=G.mem/P.length;
+  const cell=[...Array(6)].map(()=>[...Array(3)].map(()=>({n:0,c:0,k:0})));
+  const gs=[...Array(6)].map(()=>({n:0,c:0,k:0,amt:0}));let amt=0,ch=0;
+  for(const r of ROWS){const c=cell[r[8]][r[9]],g=gs[r[8]];c.n++;c.c+=r[4];g.n++;g.c+=r[4];ch+=r[4]}
+  for(const r of P){cell[r[8]][r[9]].k++;gs[r[8]].k++;gs[r[8]].amt+=r[2];amt+=r[2]}
+  return {cell,gs,amt,ch,scale,P,base:ch/ROWS.length};
+}
+function r0(){const D=p0(),gs=D.gs,k=D.P.length;
+  const lowChurn=(gs[2].c+gs[5].c)/D.ch,topAmt=(gs[0].amt+gs[3].amt)/D.amt,topN=(gs[0].k+gs[3].k)/k;
+  $('d_lead').textContent=`이탈 고객의 ${pct(lowChurn)}가 FM이 낮은 두 등급(저이용·휴면위험)에 몰려 있고, 이용금액의 ${pct(topAmt)}는 인원 ${pct(topN)}인 핵심·쉬는 큰손이 만든다. 그래서 1안은 쉬고 있는 2030을 다시 쓰게 하고, 2안은 덜 쓰는 4050의 이용액을 키우는 데 맞춘다.`;
+  $('d_kpi').innerHTML=[[pct(D.base),'표본 이탈률 (이탈 과다 표집)'],[(META.fm_rho??NaN).toFixed(2),'F·M 순위상관 → FM으로 합침'],[pct(gs[5].c/gs[5].n),'휴면위험 이탈률'],[pct(topAmt),'핵심+쉬는 큰손 금액 비중'],[fmtP((gs[3].k)*D.scale),'쉬는 큰손 (별도 방어 대상)']].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+  const mx=Math.max(...D.cell.flat().filter(c=>c.n>=30).map(c=>c.c/c.n));
+  const td=c=>{const r=c.n?c.c/c.n:0;return `<td class="c" style="--h:${(c.n>=30?r/mx*55:0).toFixed(0)}"><b>${fmtP(c.k*D.scale)}</b><span>이탈 ${c.n?pct(r):'–'}${c.n<30?' · 표본 적음':''}</span></td>`};
+  $('d_mx').innerHTML=`<thead><tr><th scope="col" style="text-align:left">등급</th>${TY.map(t=>`<th scope="col">${t}</th>`).join('')}<th scope="col">합계</th><th scope="col">금액 비중</th></tr></thead><tbody>`+
+    GR.map((g,i)=>`<tr><th scope="row">${g}<small>${GDESC[i]}</small></th>${D.cell[i].map(td).join('')}${td(gs[i])}<td><b>${pct(gs[i].amt/D.amt)}</b><span>인원 ${pct(gs[i].k/k)}</span></td></tr>`).join('')+
+    `</tbody><tfoot><tr><th scope="row">합계</th>${[0,1,2].map(t=>{const n=D.cell.reduce((s,row)=>s+row[t].k,0);return `<td><b>${fmtP(n*D.scale)}</b><span>${pct(n/k)}</span></td>`}).join('')}<td><b>${fmtP(k*D.scale)}</b><span>이탈 ${pct(D.base)}</span></td><td><b>100%</b></td></tr></tfoot>`;
+  const mxs=Math.max(...gs.map(g=>Math.max(g.k/k,g.amt/D.amt)));
+  $('d_c1').innerHTML=gs.map((g,i)=>`<div><span>${GR[i]}</span><span class="pair"><i class="s" style="width:${g.k/k/mxs*100}%"></i><i style="width:${g.amt/D.amt/mxs*100}%"></i></span><em>${pct(g.amt/D.amt)}</em></div>`).join('');
+  const mxc=Math.max(...gs.map(g=>g.c/g.n));
+  $('d_c2').innerHTML=gs.map((g,i)=>{const r=g.c/g.n;return `<div><span>${GR[i]}</span><i class="${r>D.base?'n':'s'}" style="width:${r/mxc*100}%"></i><em>${pct(r)}</em></div>`}).join('');
+}
+
+/* ---------- 1안 ---------- */
+function p1(o){
+  const G=glob(),P=pop(),scale=G.mem/P.length;
+  const t=P.filter(r=>r[0]>=o.a0&&r[0]<=o.a1&&r[1]>=o.k&&o.g[r[8]]).map(r=>{
+    const v=o.mode==='avg'?315000:r[2]*1e4/(12-r[1])*12*G.rate,ri=o.r*(o.rm==='tier'?MULT[r[10]]:1),c=ri*o.ref+ri*o.s*o.ben;
+    return {inact:r[1],g:r[8],ch:r[4],v,ri,c,val:v*ri*o.s}});
+  t.sort((x,y)=>(y.val-y.c)-(x.val-x.c));
+  let n=0,cs=0,sv=0,sr=0,srv=0,chs=0;
+  for(const x of t){if((cs+x.c)*scale>o.bud)break;cs+=x.c;sv+=x.val;sr+=x.ri;srv+=x.ri*x.v;n++}
+  for(const x of t)chs+=x.ch;
+  const contacted=n*scale,value=sv*scale,cost=cs*scale;
+  return {t,n,scale,target:t.length*scale,contacted,resp:sr*scale,kept:sr*o.s*scale,value,cost,net:value-cost,
+    roi:cost?(value-cost)/cost:NaN,be:srv>o.ben*sr?o.ref*sr/(srv-o.ben*sr):NaN,churn:t.length?chs/t.length:NaN};
+}
+const read1=()=>({a0:num('a_a0'),a1:num('a_a1'),k:num('a_k'),g:grades('a_g'),ref:num('a_ref'),r:num('a_r')/100,rm:$('a_rm').value,s:num('a_s')/100,ben:num('a_ben'),bud:num('a_bud')*1e8,mode:$('a_mode').value});
+
+/* ---------- 2안 ---------- */
+function p2(o){
+  const G=glob(),P=pop(),scale=G.mem/P.length;
+  let t=P.filter(r=>r[0]>=o.a0&&r[0]<=o.a1);
+  if(o.seg==='fm'){const mf=median(t.map(r=>r[3])),mm=median(t.map(r=>r[2]));t=t.filter(r=>r[3]>=mf&&r[2]<mm)}
+  t=t.filter(r=>o.g[r[8]]);
+  const tiers=[[o.t1,o.b1],[o.t2,o.b2],[o.t3,o.b3]].filter(x=>x[0]>0).sort((a,b)=>a[0]-b[0]);
+  let C0=0,inc=0,add=0,A=0,A0=0,el=0,mo0=0,gapS=0,up=0;const mos=[],E=[];
+  for(const r of t){const mo=r[2]*1e4/12;mos.push(mo);mo0+=mo;
+    let cur=0,nx=null;for(const [T,B] of tiers){if(T<=mo)cur=B;else if(!nx)nx=[T,B]}
+    C0+=cur*12;
+    if(nx&&mo>=nx[0]*(1-o.w)){const m=o.rm==='tier'?MULT[r[10]]:1,pi=o.p*m,g=nx[0]-mo,db=nx[1]-cur,a=g*12*G.rate-db*12;
+      el++;up+=pi;gapS+=pi*g;inc+=pi*g*12;add+=pi*db*12;A+=m*a;A0+=a;E.push(1)}else E.push(0)}
+  const cost=(1-o.rp)*C0+add,rev=inc*G.rate,n=t.length||1;
+  return {t,E,mos,tiers,scale,target:t.length*scale,elig:el*scale,up:up*scale,inc:inc*scale,rev:rev*scale,cost:cost*scale,net:(rev-cost)*scale,
+    before:mo0/n,after:(mo0+gapS)/n,be:A>0?(1-o.rp)*C0/A:NaN,marg:el?A0/el:NaN,dead:(1-o.rp)*C0*scale};
+}
+const read2=()=>({a0:num('b_a0'),a1:num('b_a1'),seg:$('b_seg').value,g:grades('b_g'),t1:num('b_t1')*1e4,t2:num('b_t2')*1e4,t3:num('b_t3')*1e4,b1:num('b_b1'),b2:num('b_b2'),b3:num('b_b3'),w:num('b_w')/100,p:num('b_p')/100,rm:$('b_rm').value,rp:num('b_rp')/100});
+
+/* ---------- 차트 ---------- */
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function line(box,xs,ys,cur,xl){const s=$(box).querySelector('svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const L=W<420?44:64,R=12,T=12,B=30,mn=Math.min(0,...ys),mx=Math.max(0,...ys),sp=(mx-mn)||1;
+  const X=v=>L+(v-xs[0])/(xs[xs.length-1]-xs[0])*(W-L-R),Y=v=>T+(mx-v)/sp*(H-T-B);
+  const d=xs.map((x,i)=>(i?'L':'M')+X(x).toFixed(1)+' '+Y(ys[i]).toFixed(1)).join('');
+  const ticks=[mn,0,mx].filter((v,i,a)=>a.indexOf(v)===i);
+  s.innerHTML=`${ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v===0?css('--ink'):css('--rule')}"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${fmtW(v).replace(' 원','')}</text>`).join('')}
+  <line x1="${X(cur)}" x2="${X(cur)}" y1="${T}" y2="${H-B}" stroke="${css('--mut')}" stroke-dasharray="3 3"/>
+  <path d="${d}" fill="none" stroke="${css('--teal')}" stroke-width="2"/>
+  ${[xs[0],xs[Math.floor(xs.length/2)],xs[xs.length-1]].map(v=>`<text x="${X(v)}" y="${H-10}" text-anchor="middle">${xl(v)}</text>`).join('')}`;}
+function bars(box,cats,a,b,lab){const s=$(box).querySelector('svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const L=8,R=8,T=18,B=28,mx=Math.max(1,...a),bw=(W-L-R)/cats.length;
+  s.innerHTML=cats.map((c,i)=>{const h=a[i]/mx*(H-T-B),h2=b[i]/mx*(H-T-B),x=L+i*bw+2,w=Math.max(1,bw-4);
+    return `<rect x="${x}" y="${H-B-h}" width="${w}" height="${h}" rx="2" fill="${css('--soft')}"><title>${c}: ${fmtP(a[i])}</title></rect>
+    <rect x="${x}" y="${H-B-h2}" width="${w}" height="${h2}" rx="2" fill="${css('--teal')}"/>
+    ${a[i]?`<text x="${x+w/2}" y="${H-B-h-5}" text-anchor="middle">${lab(a[i])}</text>`:''}<text x="${x+w/2}" y="${H-10}" text-anchor="middle">${c}</text>`}).join('');}
+function hist(box,R2){const s=$(box).querySelector('svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const step=5e4,max=150e4,nb=max/step,a=Array(nb+1).fill(0),b=Array(nb+1).fill(0);
+  R2.mos.forEach((m,i)=>{const k=Math.min(nb,Math.floor(m/step));a[k]++;if(R2.E[i])b[k]++});
+  const L=8,Rr=8,T=18,B=28,mx=Math.max(1,...a),bw=(W-L-Rr)/(nb+1),X=v=>L+v/step*bw;
+  s.innerHTML=a.map((c,i)=>{const h=c/mx*(H-T-B),h2=b[i]/mx*(H-T-B),x=L+i*bw+1,w=Math.max(1,bw-2);
+    return `<rect x="${x}" y="${H-B-h}" width="${w}" height="${h}" fill="${css('--soft')}"><title>${i*5}~${i*5+5}만 원: ${fmtP(c*R2.scale)}</title></rect><rect x="${x}" y="${H-B-h2}" width="${w}" height="${h2}" fill="${css('--teal')}"/>`}).join('')
+  +R2.tiers.filter(t=>t[0]<=max).map(t=>`<line x1="${X(t[0])}" x2="${X(t[0])}" y1="${T}" y2="${H-B}" stroke="${css('--ink')}" stroke-dasharray="4 3"/><text x="${X(t[0])+4}" y="${T+2}">${t[0]/1e4}만</text>`).join('')
+  +[0,50,100,150].map(v=>`<text x="${X(v*1e4)}" y="${H-10}" text-anchor="middle">${v===150?'150만+':v+'만'}</text>`).join('');}
+const short=x=>x>=1e4?(x/1e4).toFixed(x>=1e5?0:1)+'만':Math.round(x).toLocaleString('ko-KR');
+
+/* ---------- 렌더 ---------- */
+let last={};
+function r1(){const o=read1();$('a_kv').textContent=o.k;$('a_rv').textContent=Math.round(o.r*100);$('a_sv').textContent=Math.round(o.s*100);
+  const R=p1(o),gsel=GR.filter((_,i)=>o.g[i]),gtxt=gsel.length===6?'':` RFM 등급(${gsel.join('·')||'없음'})의`;
+  $('a_lead').textContent=`${o.a0}~${o.a1}세 중 ${o.k}개월 이상 쓰지 않은${gtxt} 회원 ${fmtP(R.target)} 가운데 예산 ${fmtW(o.bud)}으로 ${fmtP(R.contacted)}에게 고정비 자동결제 연결 혜택을 안내하면, ${fmtP(R.kept)}이 1년 이상 다시 카드를 쓰는 회원이 된다.`;
+  $('a_net').textContent=(R.net>0?'+':'')+fmtW(R.net);$('a_net').className='big '+(R.net<0?'neg':'pos');
+  $('a_kpi').innerHTML=[[fmtP(R.contacted),'안내 고객'],[fmtP(R.resp),'자동결제 연결'],[fmtP(R.kept),'재활성화(1년 유지)'],[fmtW(R.cost),'총 비용'],[fmtW(R.value),'회복 가치'],[pct(R.roi),'ROI'],[pct(R.be),'손익분기 유지율'],[$('g_pop').value==='ret'?'제외됨':pct(R.churn),'대상의 표본 이탈률']].map(k=>`<div><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
+  last.a=`[1안] ${$('a_lead').textContent} 연 순효과는 ${fmtW(R.net)}(비용 ${fmtW(R.cost)}, 회복 가치 ${fmtW(R.value)})이며, 유지율이 ${pct(R.be)} 이상이면 손익분기를 넘는다.`;
+  const xs=[],ys=[];for(let q=0.05;q<=1.0001;q+=0.025){xs.push(q);ys.push(p1({...o,s:q}).net)}
+  line('a_c1',xs,ys,o.s,v=>Math.round(v*100)+'%');
+  const base=pop().filter(r=>r[0]>=o.a0&&r[0]<=o.a1&&o.g[r[8]]),sel=R.t.slice(0,R.n);
+  bars('a_c2',['1','2','3','4','5','6개월'],[1,2,3,4,5,6].map(k=>base.filter(r=>r[1]===k).length*R.scale),[1,2,3,4,5,6].map(k=>sel.filter(x=>x.inact===k).length*R.scale),short);
+  bars('a_c3',GS,GS.map((_,i)=>R.t.filter(x=>x.g===i).length*R.scale),GS.map((_,i)=>sel.filter(x=>x.g===i).length*R.scale),short);save()}
+function r2(){const o=read2();$('b_wv').textContent=Math.round(o.w*100);$('b_pv').textContent=Math.round(o.p*100);$('b_rpv').textContent=Math.round(o.rp*100);
+  const R=p2(o);
+  $('b_lead').textContent=`${o.a0}~${o.a1}세 대상 회원 ${fmtP(R.target)} 중 다음 실적 구간 직전에 있는 ${fmtP(R.elig)}이 상향 후보이며, 이 중 ${fmtP(R.up)}이 구간을 올리면 대상 고객의 1인당 월 이용액은 ${(R.before/1e4).toFixed(1)}만 원에서 ${(R.after/1e4).toFixed(1)}만 원으로 늘어난다.`;
+  $('b_net').textContent=(R.net>0?'+':'')+fmtW(R.net);$('b_net').className='big '+(R.net<0?'neg':'pos');
+  $('b_kpi').innerHTML=[[fmtP(R.up),'구간 상향 고객'],[fmtW(R.inc),'연 증분 이용액'],[fmtW(R.rev),'증분 수익'],[fmtW(R.cost),'추가 혜택 비용'],[fmtW(R.dead),'그중 기존 구간 고객분'],[pct((R.after-R.before)/R.before),'1인당 이용액 증가율'],[R.dead>0?pct(R.be):fmtW(R.marg),R.dead>0?'손익분기 상향 확률':'상향 고객 1명당 연 순이익']].map(k=>`<div><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
+  last.b=`[2안] ${$('b_lead').textContent} 연 증분 이용액은 ${fmtW(R.inc)}, 연 순효과는 ${fmtW(R.net)}이다.`;
+  hist('b_c1',R);
+  const xs=[],ys=[];for(let p=0.01;p<=0.8001;p+=0.02){xs.push(p);ys.push(p2({...o,p}).net)}
+  line('b_c2',xs,ys,o.p,v=>Math.round(v*100)+'%');
+  bars('b_c3',GS,GS.map((_,i)=>R.t.filter(r=>r[8]===i).length*R.scale),GS.map((_,i)=>R.t.filter((r,j)=>r[8]===i&&R.E[j]).length*R.scale),short);save()}
+function all(){if(!ROWS.length)return;$('g_scale').textContent=Math.round(glob().mem/(pop().length||1)).toLocaleString('ko-KR');r0();r1();r2()}
+
+/* ---------- 프리셋·연결·저장·탭 ---------- */
+const PRE={1:{lo:{a_r:8,a_s:30},mid:{a_r:15,a_s:50},hi:{a_r:25,a_s:70}},2:{lo:{b_p:15,b_rp:30},mid:{b_p:30,b_rp:50},hi:{b_p:50,b_rp:80}}};
+document.querySelectorAll('.pre button').forEach(b=>b.addEventListener('click',()=>{const p=PRE[b.dataset.k][b.dataset.v];for(const k in p)$(k).value=p[k];all()}));
+const HASH={p0:'rfm',p1:'plan1',p2:'plan2',p3:'method'};
+function tab(id,keep){document.querySelectorAll('[role=tab]').forEach(x=>{const on=x.dataset.p===id;x.setAttribute('aria-selected',on);$(x.dataset.p).hidden=!on});
+  if(!keep)try{history.replaceState(null,'','#'+HASH[id])}catch(e){}all()}
+const fromHash=()=>{const h=location.hash.slice(1),id=Object.keys(HASH).find(k=>HASH[k]===h);if(id)tab(id,1)};
+addEventListener('hashchange',fromHash);fromHash();
+const GO={1:{v:{a_a0:20,a_a1:39,a_k:1},g:['a_g',[2,4,5]],p:'p1'},2:{v:{b_a0:40,b_a1:59,b_seg:'all'},g:['b_g',[1,2]],p:'p2'}};
+document.querySelectorAll('.go').forEach(b=>b.addEventListener('click',()=>{const c=GO[b.dataset.go];for(const k in c.v)$(k).value=c.v[k];GR.forEach((_,i)=>$(c.g[0]+i).checked=c.g[1].includes(i));tab(c.p)}));
+const ELS=[...document.querySelectorAll('input,select')];
+function save(){try{localStorage.setItem('lc-sim-rfm2',JSON.stringify(Object.fromEntries(ELS.map(e=>[e.id,e.type==='checkbox'?e.checked:e.value]))))}catch(e){}}
+try{const s=JSON.parse(localStorage.getItem('lc-sim-rfm2')||'{}');for(const k in s){const e=$(k);if(e){if(e.type==='checkbox')e.checked=!!s[k];else e.value=s[k]}}}catch(e){}
+ELS.forEach(e=>e.addEventListener('input',all));ELS.forEach(e=>e.type==='checkbox'&&e.addEventListener('change',all));
+document.querySelectorAll('[role=tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.p)));
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{const k=b.dataset.copy;try{await navigator.clipboard.writeText(last[k]);$(k+'_cp').textContent='복사했다'}catch(e){$(k+'_cp').textContent=last[k]}}));
+const ro=new ResizeObserver(()=>all());document.querySelectorAll('.fig').forEach(f=>ro.observe(f));
+fetch('data.json').then(r=>r.json()).then(j=>{ROWS=j.rows;META=j.meta||{};
+  if(META.fm_rho)$('m_fm').textContent=`F와 M은 순위상관이 ${META.fm_rho.toFixed(2)}이고 두 점수 차이가 1점 이하인 고객이 ${Math.round(META.fm_within1*100)}%라서, 둘을 평균한 FM 점수로 합친다. R 4점 이상(비활동 2개월 이하)을 "활동 중"으로 보고, FM 높음(4~5)·중간(3)·낮음(1~2)과 곱해 6개 등급을 만든다: 활동 중이면 핵심·성장 가능·저이용, 쉬는 중이면 쉬는 큰손·관심 필요·휴면위험.`;
+  all()}).catch(()=>{$('d_lead').textContent='데이터를 불러오지 못했다. 페이지를 새로 고쳐 주세요.'});
+}
+</script>
+</body>
+</html>
